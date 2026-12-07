@@ -526,11 +526,13 @@ class Tectonic < Roda
     # Only for a page somebody navigated to. A background request that finds the session gone
     # -- the session screen's poll, its doorbell -- would otherwise save a fragment or an event
     # stream as the place to return to, and the next sign-in would land on a scrap of HTML.
+    # The refusal is an empty path, not nil: Rodauth indexes into whatever comes back before
+    # deciding it is no place to return to, and nil made that a 500 (TECTONIC-5).
     login_return_to_requested_location? true
     login_return_to_requested_location_path do
       navigated = request.get? && !request.env['HTTP_HX_REQUEST'] &&
                   !request.env['HTTP_ACCEPT'].to_s.include?('text/event-stream')
-      request.fullpath if navigated
+      navigated ? request.fullpath : ''
     end
     login_redirect { scope.login_destination(account_id) }
     # The same question is asked of a brand new account -- which has no zone by definition --

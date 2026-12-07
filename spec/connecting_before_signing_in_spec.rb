@@ -57,6 +57,20 @@ describe 'connecting an assistant from an account that is signed out' do
   end
 end
 
+# TECTONIC-5: an event-stream request is not somewhere to come back to either, and saying so
+# with nil was a 500 instead of the login page.
+describe 'an event-stream request from an account that is signed out' do
+  include Rack::Test::Methods
+
+  def app = Tectonic.app
+
+  it 'is sent to sign in rather than failing' do
+    get '/authorize', {}, { 'HTTP_ACCEPT' => 'text/event-stream' }
+
+    assert_equal '/login', URI(last_response.location).path
+  end
+end
+
 describe 'connecting an assistant by signing up for an account first' do
   include Rack::Test::Methods
   include OAuthFlow
