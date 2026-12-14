@@ -47,6 +47,28 @@ require 'roda'
 # requests. config/puma.rb's arithmetic would want rewriting rather than porting.
 DB = Sequel.connect ENV.fetch('DATABASE_URL'), max_connections: Integer(ENV.fetch('RAILS_MAX_THREADS', 5))
 DB.extension :date_arithmetic
+
+# A pooled connection can be dead before anybody asks for it. On 2026-12-10 Postgres was
+# restarted underneath the app ("terminating connection due to administrator command",
+# TECTONIC-6), and the next two requests were each handed one of the severed connections
+# and answered with a 500. Sequel drops a connection once a query on it fails, so the pool
+# heals itself, but only by failing one request for each connection it was holding.
+#
+# connection_validator runs `SELECT NULL` on a connection as it is checked out, and if
+# that fails it throws the connection away and opens a new one, so the caller never sees
+# the error. It only checks a connection that has sat in the pool for longer than the
+# timeout, counted from when the connection was last handed back.
+#
+# The default timeout is an hour, which misses a restart from a minute ago. -1 checks every
+# checkout, and every query here is its own checkout, so that would double the round trips.
+# One second sits in between. A restart kills connections that were sitting idle, and
+# nearly every request's first checkout gets one of those, so it is checked. Later queries
+# in the same request reuse a connection released milliseconds earlier and skip the check.
+# The cost is one `SELECT NULL` per request, and the query-count specs, whose queries run
+# back to back, see none of it. The one case it misses is a connection killed less than a
+# second after it was last used, which takes a restart landing in the middle of a request.
+DB.extension :connection_validator
+DB.pool.connection_validation_timeout = 1
 # pg_json backs the mcp_audit_log.arguments jsonb column, so it comes back as a Ruby
 # Hash and can be written with Sequel.pg_jsonb.
 DB.extension :pg_json
